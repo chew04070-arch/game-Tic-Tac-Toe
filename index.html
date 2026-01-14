@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tic-Tac-Toe Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 3rem;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            background: #1e293b;
+            border-radius: 12px;
+        }
+
+        .cell:hover {
+            background: #334155;
+            transform: scale(1.02);
+        }
+
+        .cell.x { color: #38bdf8; }
+        .cell.o { color: #fb7185; }
+        
+        .cell.winning {
+            background: #10b981 !important;
+            color: white !important;
+            animation: pulse 1s infinite;
+        }
+
+        .cell.hint {
+            border: 2px dashed #eab308;
+            background: rgba(234, 179, 8, 0.1);
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            filter: grayscale(1);
+        }
+
+        .timer-low {
+            color: #fb7185;
+            animation: shake 0.2s infinite;
+        }
+
+        @keyframes shake {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(-2px); }
+            75% { transform: translateX(2px); }
+            100% { transform: translateX(0); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="w-full max-w-md p-4 space-y-6">
+    <!-- Header -->
+    <div class="text-center">
+        <h1 class="text-4xl font-extrabold tracking-tight mb-2 bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-rose-400">
+            Tic-Tac-Toe
+        </h1>
+        <div class="flex justify-between items-center px-2 mb-2">
+            <p id="status-text" class="text-slate-400 font-medium h-6">Your Turn (X)</p>
+            <p id="timer-display" class="text-xl font-mono font-bold text-blue-400">10s</p>
+        </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="grid grid-cols-2 gap-3 mb-4">
+        <select id="difficulty" class="bg-slate-800 border border-slate-700 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="impossible" selected>Impossible</option>
+        </select>
+        <button id="hint-btn" class="bg-amber-500 hover:bg-amber-600 text-white font-bold py-2 px-4 rounded-lg transition-colors text-sm">
+            Get Hint (2)
+        </button>
+    </div>
+
+    <!-- Board -->
+    <div id="board" class="grid grid-cols-3 gap-3">
+        <div class="cell" data-index="0"></div>
+        <div class="cell" data-index="1"></div>
+        <div class="cell" data-index="2"></div>
+        <div class="cell" data-index="3"></div>
+        <div class="cell" data-index="4"></div>
+        <div class="cell" data-index="5"></div>
+        <div class="cell" data-index="6"></div>
+        <div class="cell" data-index="7"></div>
+        <div class="cell" data-index="8"></div>
+    </div>
+
+    <!-- Bottom Actions -->
+    <div class="flex flex-col gap-3">
+        <button id="reset-btn" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
+            Restart Game
+        </button>
+        <div class="flex justify-between text-xs text-slate-500 px-2">
+            <span id="score-x">X Wins: 0</span>
+            <span id="score-draw">Draws: 0</span>
+            <span id="score-o">O Wins: 0</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Audio Context Setup for Sound Effects
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    function playSound(freq, type = 'sine', duration = 0.1, volume = 0.1) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+    }
+
+    const sounds = {
+        x: () => playSound(440, 'triangle'),
+        o: () => playSound(523.25, 'triangle'),
+        win: () => {
+            playSound(523.25, 'square', 0.3);
+            setTimeout(() => playSound(659.25, 'square', 0.3), 100);
+            setTimeout(() => playSound(783.99, 'square', 0.5), 200);
+        },
+        draw: () => playSound(220, 'sawtooth', 0.4),
+        hint: () => playSound(880, 'sine', 0.1),
+        click: () => playSound(150, 'sine', 0.05),
+        tick: (isFast) => playSound(isFast ? 1200 : 800, 'sine', 0.05, 0.05)
+    };
+
+    // Game Logic
+    let board = Array(9).fill(null);
+    let currentPlayer = 'X'; 
+    let gameActive = true;
+    let scores = { X: 0, O: 0, draws: 0 };
+    let hintsRemaining = 2;
+    
+    // Timer Variables
+    let timeLeft = 10;
+    let timerInterval = null;
+    let gameStarted = false; // Tracks if the 10s game timer has started
+
+    const statusText = document.getElementById('status-text');
+    const timerDisplay = document.getElementById('timer-display');
+    const cells = document.querySelectorAll('.cell');
+    const resetBtn = document.getElementById('reset-btn');
+    const hintBtn = document.getElementById('hint-btn');
+    const difficultySelect = document.getElementById('difficulty');
+
+    const winningConditions = [
+        [0, 1, 2], [3, 4, 5], [6, 7, 8],
+        [0, 3, 6], [1, 4, 7], [2, 5, 8],
+        [0, 4, 8], [2, 4, 6]
+    ];
+
+    function startGameTimer() {
+        if (timerInterval) clearInterval(timerInterval);
+        timeLeft = 10;
+        timerDisplay.innerText = `${timeLeft}s`;
+        timerDisplay.classList.remove('timer-low');
+        
+        timerInterval = setInterval(() => {
+            if (!gameActive) {
+                clearInterval(timerInterval);
+                return;
+            }
+            
+            timeLeft--;
+            timerDisplay.innerText = `${timeLeft}s`;
+            
+            if (timeLeft <= 3) {
+                timerDisplay.classList.add('timer-low');
+                sounds.tick(true);
+            } else {
+                sounds.tick(false);
+            }
+
+            if (timeLeft <= 0) {
+                endGameByTimeout();
+            }
+        }, 1000);
+    }
+
+    function stopTimer() {
+        clearInterval(timerInterval);
+        timerInterval = null;
+    }
+
+    function endGameByTimeout() {
+        stopTimer();
+        gameActive = false;
+        statusText.innerText = "Game Over! Time's up.";
+        // We consider it a loss for the player whose turn it was, or just a generic loss
+        scores.O++; 
+        updateScoreboard();
+        sounds.draw();
+    }
+
+    function handleCellClick(e) {
+        const index = e.target.getAttribute('data-index');
+        if (board[index] || !gameActive || currentPlayer !== 'X') return;
+
+        // Start the 10-second game timer ONLY on the first click
+        if (!gameStarted) {
+            gameStarted = true;
+            startGameTimer();
+        }
+
+        makeMove(index, 'X');
+        
+        if (gameActive) {
+            statusText.innerText = "Computer is thinking...";
+            setTimeout(computerMove, 400); // Slightly faster AI response for a 10s game
+        }
+    }
+
+    function makeMove(index, player) {
+        board[index] = player;
+        cells[index].innerText = player;
+        cells[index].classList.add(player.toLowerCase());
+        cells[index].classList.remove('hint');
+        
+        if (player === 'X') sounds.x();
+        else sounds.o();
+
+        checkResult();
+    }
+
+    function checkResult() {
+        let roundWon = false;
+        let winningLine = null;
+
+        for (let i = 0; i < winningConditions.length; i++) {
+            const [a, b, c] = winningConditions[i];
+            if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+                roundWon = true;
+                winningLine = [a, b, c];
+                break;
+            }
+        }
+
+        if (roundWon) {
+            stopTimer();
+            statusText.innerText = `Player ${currentPlayer} Wins!`;
+            gameActive = false;
+            winningLine.forEach(idx => cells[idx].classList.add('winning'));
+            scores[currentPlayer]++;
+            updateScoreboard();
+            sounds.win();
+            return;
+        }
+
+        if (!board.includes(null)) {
+            stopTimer();
+            statusText.innerText = "It's a Draw!";
+            gameActive = false;
+            scores.draws++;
+            updateScoreboard();
+            sounds.draw();
+            return;
+        }
+
+        currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+        if (gameActive) {
+            statusText.innerText = currentPlayer === 'X' ? "Your Turn (X)" : "Computer (O)";
+        }
+    }
+
+    function computerMove() {
+        if (!gameActive) return;
+
+        const difficulty = difficultySelect.value;
+        let move;
+
+        if (difficulty === 'easy') {
+            move = getRandomMove();
+        } else if (difficulty === 'medium') {
+            move = Math.random() > 0.5 ? getBestMove() : getRandomMove();
+        } else {
+            move = getBestMove();
+        }
+
+        makeMove(move, 'O');
+    }
+
+    function getRandomMove() {
+        const available = board.map((v, i) => v === null ? i : null).filter(v => v !== null);
+        return available[Math.floor(Math.random() * available.length)];
+    }
+
+    function getBestMove() {
+        let bestScore = -Infinity;
+        let move;
+        for (let i = 0; i < 9; i++) {
+            if (board[i] === null) {
+                board[i] = 'O';
+                let score = minimax(board, 0, false);
+                board[i] = null;
+                if (score > bestScore) {
+                    bestScore = score;
+                    move = i;
+                }
+            }
+        }
+        return move;
+    }
+
+    function getHintMove() {
+        let bestScore = -Infinity;
+        let move;
+        for (let i = 0; i < 9; i++) {
+            if (board[i] === null) {
+                board[i] = 'X'; 
+                let score = minimax(board, 0, false, 'X');
+                board[i] = null;
+                if (score > bestScore) {
+                    bestScore = score;
+                    move = i;
+                }
+            }
+        }
+        return move;
+    }
+
+    function minimax(board, depth, isMaximizing, aiPlayer = 'O') {
+        const humanPlayer = aiPlayer === 'O' ? 'X' : 'O';
+        const result = checkWinnerRaw();
+        
+        if (result === aiPlayer) return 10 - depth;
+        if (result === humanPlayer) return depth - 10;
+        if (!board.includes(null)) return 0;
+
+        if (isMaximizing) {
+            let bestScore = -Infinity;
+            for (let i = 0; i < 9; i++) {
+                if (board[i] === null) {
+                    board[i] = aiPlayer;
+                    let score = minimax(board, depth + 1, false, aiPlayer);
+                    board[i] = null;
+                    bestScore = Math.max(score, bestScore);
+                }
+            }
+            return bestScore;
+        } else {
+            let bestScore = Infinity;
+            for (let i = 0; i < 9; i++) {
+                if (board[i] === null) {
+                    board[i] = humanPlayer;
+                    let score = minimax(board, depth + 1, true, aiPlayer);
+                    board[i] = null;
+                    bestScore = Math.min(score, bestScore);
+                }
+            }
+            return bestScore;
+        }
+    }
+
+    function checkWinnerRaw() {
+        for (let i = 0; i < winningConditions.length; i++) {
+            const [a, b, c] = winningConditions[i];
+            if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+                return board[a];
+            }
+        }
+        return null;
+    }
+
+    function updateScoreboard() {
+        document.getElementById('score-x').innerText = `X Wins: ${scores.X}`;
+        document.getElementById('score-o').innerText = `O Wins: ${scores.O}`;
+        document.getElementById('score-draw').innerText = `Draws: ${scores.draws}`;
+    }
+
+    function resetGame() {
+        stopTimer();
+        gameStarted = false;
+        timeLeft = 10;
+        timerDisplay.innerText = "10s";
+        timerDisplay.classList.remove('timer-low');
+        
+        board = Array(9).fill(null);
+        gameActive = true;
+        currentPlayer = 'X';
+        hintsRemaining = 2;
+        updateHintButton();
+        statusText.innerText = "Your Turn (X)";
+        cells.forEach(cell => {
+            cell.innerText = "";
+            cell.className = "cell";
+        });
+        sounds.click();
+    }
+
+    function updateHintButton() {
+        hintBtn.innerText = `Get Hint (${hintsRemaining})`;
+        hintBtn.disabled = hintsRemaining <= 0;
+    }
+
+    function giveHint() {
+        if (!gameActive || currentPlayer !== 'X' || hintsRemaining <= 0) return;
+        
+        cells.forEach(c => c.classList.remove('hint'));
+        
+        const move = getHintMove();
+        if (move !== undefined) {
+            cells[move].classList.add('hint');
+            sounds.hint();
+            hintsRemaining--;
+            updateHintButton();
+        }
+    }
+
+    cells.forEach(cell => cell.addEventListener('click', handleCellClick));
+    resetBtn.addEventListener('click', resetGame);
+    hintBtn.addEventListener('click', giveHint);
+
+</script>
+</body>
+</html>
